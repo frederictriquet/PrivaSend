@@ -1,4 +1,4 @@
-import { json, error } from '@sveltejs/kit';
+import { json, error, isHttpError } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
 import { storage } from '$lib/server/storage';
 import { database } from '$lib/server/database';
@@ -7,6 +7,7 @@ import { nanoid } from 'nanoid';
 import { checkRateLimit } from '$lib/server/ratelimit';
 import { sanitizeFilename, isValidMimeType, hasDangerousExtension } from '$lib/server/security';
 import { AuditService } from '$lib/server/audit';
+import { isSafeFileId } from '$lib/server/apiv1';
 
 /**
  * Handle file upload
@@ -44,6 +45,8 @@ export const POST: RequestHandler = async (event) => {
 
 		throw error(400, 'Invalid content type');
 	} catch (err) {
+		// Keep 4xx validation errors instead of turning them into 500s
+		if (isHttpError(err)) throw err;
 		console.error('Upload error:', err);
 		throw error(500, err instanceof Error ? err.message : 'Upload failed');
 	}
@@ -130,6 +133,11 @@ async function handleChunkedUpload(request: Request) {
 
 	if (!fileId) {
 		throw error(400, 'Missing file ID');
+	}
+
+	// The id becomes a directory name: refuse anything but the nanoid alphabet [SEC-1]
+	if (!isSafeFileId(fileId)) {
+		throw error(400, 'Invalid file ID');
 	}
 
 	// Sanitize filename

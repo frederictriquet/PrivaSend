@@ -40,6 +40,12 @@ export const config = {
 		maxDepth: parseInt(env.SHARED_VOLUME_MAX_DEPTH || '10')
 	},
 
+	// Scripted upload API [API-5]
+	api: {
+		uploadToken: env.API_UPLOAD_TOKEN || '', // Empty = API upload disabled
+		maxTtlHours: parseInt(env.API_MAX_TTL_HOURS || '72')
+	},
+
 	// Authentication configuration (Phase 1.7)
 	auth: {
 		enabled: env.AUTH_ENABLED?.toLowerCase() === 'true' || false, // Default false for backward compat

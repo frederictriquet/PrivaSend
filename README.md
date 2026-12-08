@@ -113,7 +113,29 @@ AUTH_ENABLED=false
 ADMIN_PASSWORD=changeme123       # Required if AUTH_ENABLED=true
 SESSION_TIMEOUT_HOURS=24
 LOGIN_RATE_LIMIT=3               # Max login attempts per minute
+
+# Scripted upload API (disabled while empty)
+API_UPLOAD_TOKEN=                # Bearer token, >= 32 chars: openssl rand -hex 32
+API_MAX_TTL_HOURS=72             # Longest ttl accepted on upload
 ```
+
+---
+
+## Scripted upload API
+
+Upload a file with a token and get a direct public URL, for tools that need a file URL rather than a page (e.g. the Instagram Graph API). Full contract: [docs/API_V1_SPEC.md](docs/API_V1_SPEC.md).
+
+```bash
+# Upload (video/mp4, image/jpeg or image/png), kept 24 hours
+curl -T clip.mp4 -H "Authorization: Bearer $TOKEN" -H "Content-Type: video/mp4" \
+  "https://privasend.example/api/v1/files?name=clip.mp4&ttl=24h"
+# -> 201 {"id": "...", "url": "https://privasend.example/f/<token>.mp4", ...}
+
+# Delete before expiry
+curl -X DELETE -H "Authorization: Bearer $TOKEN" https://privasend.example/api/v1/files/<id>
+```
+
+`BODY_SIZE_LIMIT` must exceed the largest uploaded file.
 
 ---
 

@@ -1,8 +1,27 @@
 import fs from 'fs/promises';
 import { createWriteStream, existsSync } from 'fs';
+import { Readable, Transform } from 'stream';
+import { pipeline } from 'stream/promises';
+import type { ReadableStream as WebReadableStream } from 'stream/web';
 import path from 'path';
 import { nanoid } from 'nanoid';
 import { config } from './config';
+import { isSafeFileId } from './apiv1';
+
+/** Raised by saveStream when the body exceeds the allowed size [API-2] */
+export class FileTooLargeError extends Error {
+	constructor(public readonly maxSize: number) {
+		super(`File exceeds maximum allowed size of ${maxSize} bytes`);
+		this.name = 'FileTooLargeError';
+	}
+}
+
+/** Reject ids that could escape the storage directory [SEC-1] */
+function assertSafeFileId(fileId: string): void {
+	if (!isSafeFileId(fileId)) {
+		throw new Error('Invalid file ID');
+	}
+}
 
 export interface FileMetadata {
 	id: string;
@@ -75,6 +94,60 @@ export class StorageService {
 	}
 
 	/**
+	 * Stream a request body to disk without buffering it in memory [API-2].
+	 * Throws FileTooLargeError (and removes the partial file) past maxSize.
+	 */
+	async saveStream(
+		body: ReadableStream<Uint8Array>,
+		originalName: string,
+		mimeType: string,
+		expiresAt: Date,
+		maxSize: number
+	): Promise<FileMetadata> {
+		await this.initialize();
+
+		const fileId = nanoid(21);
+		const filePath = path.join(this.storagePath, fileId);
+		let size = 0;
+
+		const sizeGuard = new Transform({
+			transform(chunk: Buffer, _encoding, callback) {
+				size += chunk.length;
+				if (size > maxSize) {
+					callback(new FileTooLargeError(maxSize));
+				} else {
+					callback(null, chunk);
+				}
+			}
+		});
+
+		try {
+			await pipeline(
+				Readable.fromWeb(body as unknown as WebReadableStream<Uint8Array>),
+				sizeGuard,
+				createWriteStream(filePath)
+			);
+		} catch (err) {
+			await fs.rm(filePath, { force: true });
+			throw err;
+		}
+
+		const metadata: FileMetadata = {
+			id: fileId,
+			originalName,
+			size,
+			mimeType,
+			uploadedAt: new Date(),
+			expiresAt,
+			path: filePath
+		};
+
+		await this.saveMetadata(metadata);
+
+		return metadata;
+	}
+
+	/**
 	 * Save file chunk (for chunked uploads)
 	 */
 	async saveChunk(
@@ -82,6 +155,7 @@ export class StorageService {
 		chunkData: Buffer | ArrayBuffer,
 		chunkIndex: number
 	): Promise<void> {
+		assertSafeFileId(fileId);
 		await this.initialize();
 
 		const chunkPath = path.join(this.storagePath, 'chunks', fileId);
@@ -100,6 +174,7 @@ export class StorageService {
 		originalName: string,
 		mimeType: string
 	): Promise<FileMetadata> {
+		assertSafeFileId(fileId);
 		const chunkPath = path.join(this.storagePath, 'chunks', fileId);
 		const finalPath = path.join(this.storagePath, fileId);
 
@@ -147,6 +222,7 @@ export class StorageService {
 	 * Get file metadata
 	 */
 	async getMetadata(fileId: string): Promise<FileMetadata | null> {
+		if (!isSafeFileId(fileId)) return null;
 		try {
 			const metadataFile = path.join(this.metadataPath, `${fileId}.json`);
 			const data = await fs.readFile(metadataFile, 'utf-8');
@@ -240,6 +316,7 @@ export class StorageService {
 	 * Check if file exists
 	 */
 	fileExists(fileId: string): boolean {
+		if (!isSafeFileId(fileId)) return false;
 		const filePath = path.join(this.storagePath, fileId);
 		return existsSync(filePath);
 	}

@@ -30,7 +30,8 @@ const authMiddleware: Handle = async ({ event, resolve }) => {
 
 	// Public routes (explicitly allowed without auth)
 	const publicRoutes = ['/login'];
-	const publicPaths = ['/download/', '/api/auth/', '/api/test/', '/api/config'];
+	// /api/v1/ checks its own Bearer token [API-1]; /f/ serves public raw files [API-3]
+	const publicPaths = ['/download/', '/f/', '/api/auth/', '/api/test/', '/api/config', '/api/v1/'];
 
 	// Check if route is public
 	const isPublicRoute = publicRoutes.includes(event.url.pathname);

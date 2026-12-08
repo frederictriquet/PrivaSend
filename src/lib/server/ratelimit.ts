@@ -50,6 +50,14 @@ class RateLimiter {
 	}
 
 	/**
+	 * Check whether a key has exhausted its quota in the current window, without counting a request
+	 */
+	isBlocked(key: string, maxRequests: number): boolean {
+		const entry = this.limits.get(key);
+		return entry !== undefined && entry.resetAt >= Date.now() && entry.count >= maxRequests;
+	}
+
+	/**
 	 * Get remaining requests for a key
 	 */
 	remaining(key: string, maxRequests: number): number {
